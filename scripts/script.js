@@ -2,10 +2,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ===================================================
     // CONFIGURATION TMDB API
     // ===================================================
-    const API_KEY = 'e4b90327227c88daac14c0bd0c1f93cd';
     const BASE_URL = 'https://api.themoviedb.org/3';
     const IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
-    const BEARER_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJlNGI5MDMyNzIyN2M4OGRhYWMxNGMwYmQwYzFmOTNjZCIsIm5iZiI6MTc1ODY0ODMyMS43NDg5OTk4LCJzdWIiOiI2OGQyZDgwMTJhNWU3YzBhNDVjZWNmZWUiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.aylEitwtAH0w4XRk8izJNNkF_bet8sxiC9iI-zSdHbU';
     
     const POSTER_SIZE = 'w300'; 
 
@@ -125,19 +123,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // ===================================================
 
     async function apiFetch(url) {
-        const options = {
-            method: 'GET',
-            headers: {
-                accept: 'application/json',
-                Authorization: `Bearer ${BEARER_TOKEN}`
-            }
-        };
-        
-        const response = await fetch(url, options);
+        const requestUrl = new URL(url, `${BASE_URL}/`);
+        if (requestUrl.origin !== 'https://api.themoviedb.org' || !requestUrl.pathname.startsWith('/3/')) {
+            throw new Error('URL TMDB non autorisée.');
+        }
+
+        const apiPath = `${requestUrl.pathname.slice(2)}${requestUrl.search}`;
+        const response = await fetch(`/api/tmdb?path=${encodeURIComponent(apiPath)}`, {
+            headers: { accept: 'application/json' }
+        });
         if (!response.ok) {
             throw new Error(`Erreur API : ${response.status}`);
         }
         return response.json();
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        })[character]);
     }
 
 
@@ -149,7 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Simplification de la logique de pagination : on charge toujours la première page
             const url = `${BASE_URL}/${endpoint}?language=fr-FR&page=1`;
             const data = await apiFetch(url);
-            const content = data.results;
+            const content = Array.isArray(data.results) ? data.results : [];
 
             if (isHero && content.length > 0) {
                 const heroItem = content[Math.floor(Math.random() * Math.min(10, content.length))];
@@ -164,7 +172,11 @@ document.addEventListener('DOMContentLoaded', () => {
             console.error('Erreur lors du chargement des contenus:', error);
             const container = document.querySelector(containerSelector);
             if (container) {
-                container.innerHTML = '<p class="error-message">Erreur de chargement des données. Veuillez vérifier le Token API.</p>';
+                container.textContent = '';
+                const message = document.createElement('p');
+                message.className = 'error-message';
+                message.textContent = 'Catalogue indisponible. Vérifiez la configuration serveur TMDB ou réessayez plus tard.';
+                container.appendChild(message);
             }
         }
     }
@@ -224,7 +236,7 @@ function updateHeroSection(item) {
         }
 
         itemsToDisplay.forEach(item => {
-            if (!item.poster_path) return; 
+            if (typeof item.poster_path !== 'string' || !/^\/[\w./-]+$/.test(item.poster_path)) return;
 
             // La logique pour déterminer mediaType est un peu fragile.
             // Utilisons item.media_type si disponible, sinon devinons.
@@ -232,24 +244,30 @@ function updateHeroSection(item) {
 
             const card = document.createElement('div');
             card.className = 'movie-card';
-            card.setAttribute('tabindex', '0'); 
+            card.setAttribute('tabindex', '0');
+            card.setAttribute('role', 'button');
             card.dataset.itemId = item.id; 
             card.dataset.mediaType = mediaType; 
 
             const posterUrl = `${IMAGE_BASE_URL}/${POSTER_SIZE}${item.poster_path}`;
-            const title = item.title || item.name;
+            const title = String(item.title || item.name || 'Sans titre');
 
-            // Utiliser innerHTML peut être risqué si les données ne sont pas sécurisées.
-            // Ici, comme les titres proviennent d'une API de confiance, le risque est faible.
             card.innerHTML = `
-                <img src="${posterUrl}" alt="Affiche de: ${title}">
-                <div class="card-title-overlay">${title}</div>
+                <img src="${posterUrl}" alt="Affiche de: ${escapeHtml(title)}" loading="lazy">
+                <div class="card-title-overlay">${escapeHtml(title)}</div>
             `;
-            
+
+            card.setAttribute('aria-label', `Afficher la fiche de ${title}`);
             card.addEventListener('click', () => {
                 showContentDetails(item.id, mediaType);
             });
-            
+            card.addEventListener('keydown', event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    showContentDetails(item.id, mediaType);
+                }
+            });
+
             container.appendChild(card);
         });
     }
@@ -268,22 +286,29 @@ function updateHeroSection(item) {
             renderModalContent(data, type);
         } catch (error) {
             console.error(`Erreur lors du chargement des détails du ${type}:`, error);
-            document.getElementById('modal-loading-message').textContent = 'Impossible de charger les détails. Veuillez réessayer.';
+            const message = document.getElementById('modal-loading-message');
+            if (message) message.textContent = 'Impossible de charger les détails. Veuillez réessayer.';
         }
     }
 
     function renderModalContent(item, type) {
-        const title = item.title || item.name;
+        const title = String(item.title || item.name || 'Sans titre');
         const releaseDate = (item.release_date || item.first_air_date || 'N/A').split('-')[0];
-        const runtime = item.runtime || (item.episode_run_time ? `${item.episode_run_time[0]} min (par épisode)` : null);
-        const voteAverage = item.vote_average ? item.vote_average.toFixed(1) : 'N/A';
-        const posterPath = item.poster_path;
-        const overview = item.overview || "Aucune description disponible.";
-        const genres = item.genres.map(g => `<span>${g.name}</span>`).join('');
-        
-        const director = item.credits.crew.find(crew => crew.job === 'Director' || crew.job === 'Creator');
-        const cast = item.credits.cast.slice(0, 5).map(c => c.name).join(', ');
+        const runtime = item.runtime || (Array.isArray(item.episode_run_time) && item.episode_run_time.length ? `${item.episode_run_time[0]} min (par épisode)` : null);
+        const score = Number(item.vote_average);
+        const voteAverage = Number.isFinite(score) && score > 0 ? score.toFixed(1) : 'N/A';
+        const posterPath = typeof item.poster_path === 'string' && /^\/[\w./-]+$/.test(item.poster_path) ? item.poster_path : null;
+        const overview = String(item.overview || 'Aucune description disponible.');
+        const genres = (Array.isArray(item.genres) ? item.genres : [])
+            .map(genre => `<span>${escapeHtml(genre.name)}</span>`).join('');
+        const credits = item.credits || {};
+        const director = (Array.isArray(credits.crew) ? credits.crew : [])
+            .find(crew => crew.job === 'Director' || crew.job === 'Creator');
+        const cast = (Array.isArray(credits.cast) ? credits.cast : [])
+            .slice(0, 5).map(member => escapeHtml(member.name)).join(', ');
         const isMovie = type === 'movie';
+        const safeType = isMovie ? 'movie' : 'tv';
+        const safeId = /^\d+$/.test(String(item.id)) ? String(item.id) : '';
         
         // --- LOGIQUE MA LISTE ---
         const isItemInList = getMyList().some(i => i.id === item.id && i.type === type);
@@ -291,36 +316,31 @@ function updateHeroSection(item) {
         const myListButtonClass = isItemInList ? 'tertiary-button' : 'secondary-button';
         // -------------------------
         
-        let mediaPlayerContent = `
+        const mediaPlayerContent = `
             <div class="detail-player-area">
-                <button class="button primary-button" style="margin-right: 1rem;">▶ Regarder</button>
+                ${safeId ? `<a class="button primary-button" href="https://www.themoviedb.org/${safeType}/${safeId}" target="_blank" rel="noopener noreferrer">Voir sur TMDB</a>` : ''}
                 <button class="button ${myListButtonClass} my-list-button">${myListButtonText}</button>
             </div>
         `;
-         {
-            detailModalContent.innerHTML = `
-                <button id="close-modal" aria-label="Fermer la fenêtre de détail" class="close-button text-button">✕</button>
-                <div class="detail-view">
-                    <div class="detail-poster-container">
-                        <img src="${IMAGE_BASE_URL}/w500${posterPath}" alt="Affiche détaillée de ${title}" class="detail-poster">
+        detailModalContent.innerHTML = `
+            <button id="close-modal" aria-label="Fermer la fenêtre de détail" class="close-button text-button">✕</button>
+            <div class="detail-view">
+                ${posterPath ? `<div class="detail-poster-container"><img src="${IMAGE_BASE_URL}/w500${posterPath}" alt="Affiche détaillée de ${escapeHtml(title)}" class="detail-poster"></div>` : ''}
+                <div class="detail-info">
+                    ${mediaPlayerContent}
+                    <h2>${escapeHtml(title)}</h2>
+                    <div class="detail-metadata">
+                        <span>${voteAverage} / 10</span>
+                        <span>${escapeHtml(releaseDate)}</span>
+                        ${runtime ? `<span>${escapeHtml(runtime)}</span>` : ''}
                     </div>
-                    <div class="detail-info">
-                        ${mediaPlayerContent}
-                        <h2>${title}</h2>
-                        <div class="detail-metadata">
-                            <span>${voteAverage} ⭐</span>
-                            <span>${releaseDate}</span>
-                            ${runtime ? `<span>${runtime}</span>` : ''}
-                        </div>
-                        <p class="detail-overview">${overview}</p>
-                        
-                        <p><strong>Genres:</strong> <div class="detail-genres">${genres}</div></p>
-                        <p><strong>${isMovie ? 'Réalisateur' : 'Créateurs'}:</strong> ${director ? director.name : 'N/A'}</p>
-                        <p><strong>Acteurs principaux:</strong> ${cast}</p>
-                    </div>
+                    <p class="detail-overview">${escapeHtml(overview)}</p>
+                    <div class="detail-genres"><strong>Genres :</strong> ${genres || '<span>Non renseignés</span>'}</div>
+                    <p><strong>${isMovie ? 'Réalisateur' : 'Créateurs'} :</strong> ${escapeHtml(director?.name || 'Non renseigné')}</p>
+                    <p><strong>Distribution :</strong> ${cast || 'Non renseignée'}</p>
                 </div>
-            `;
-        }
+            </div>
+        `;
         
         // --- AJOUT DU LISTENER POUR LE BOUTON MA LISTE ---
         const myListButton = detailModalContent.querySelector('.my-list-button');
@@ -332,11 +352,7 @@ function updateHeroSection(item) {
         
         document.getElementById('close-modal').addEventListener('click', hideModal);
         
-        if (modalStyleModifier) {
-            detailModalContent.classList.add('modal-mode-lecteur');
-        } else {
-            detailModalContent.classList.remove('modal-mode-lecteur');
-        }
+        detailModalContent.classList.remove('modal-mode-lecteur');
     }
     
     function hideModal() {
