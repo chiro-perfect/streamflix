@@ -50,10 +50,7 @@ CLASSES UTILITAIRES
 
 COMPOSANTS GÉNÉRIQUES
 
-Pour Démarrer le Projet
-Clonez le dépôt du projet.
-
-Ouvrez directement le fichier index.html dans n'importe quel navigateur moderne.
+Pour démarrer le projet, déployez-le sur Vercel avec `TMDB_ACCESS_TOKEN` défini dans les variables d’environnement. Le catalogue utilise la fonction serveur `api/tmdb.js` : ouvrir `index.html` directement depuis le système de fichiers ne permet pas de charger les contenus. Pour le développement local, utilisez `vercel dev` avec le même secret défini localement, sans l’ajouter au dépôt.
 
 ## Configuration Vercel
 

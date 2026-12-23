@@ -78,12 +78,16 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateMyListButtonState(id, type) {
         const list = getMyList();
         const isItemInList = list.some(i => i.id === id && i.type === type);
-        const myListButton = detailModalContent.querySelector('.my-list-button');
-        
-        if (myListButton) {
-            myListButton.textContent = isItemInList ? '✓ Ma Liste' : '+ Ma Liste';
-            myListButton.className = `button ${isItemInList ? 'tertiary-button' : 'secondary-button'} my-list-button`;
-        }
+        const buttons = [
+            detailModalContent.querySelector('.my-list-button'),
+            document.getElementById('hero-my-list-button')
+        ];
+
+        buttons.forEach(button => {
+            if (!button) return;
+            button.textContent = isItemInList ? '✓ Ma Liste' : '+ Ma Liste';
+            button.className = `button ${isItemInList ? 'tertiary-button' : 'secondary-button'} my-list-button`;
+        });
     }
 
     // Fonction de notification "Toast" (remplace alert())
@@ -211,6 +215,12 @@ function updateHeroSection(item) {
     const primaryButton = document.querySelector('.primary-button');
     if (primaryButton) {
         primaryButton.onclick = () => showContentDetails(item.id, mediaType);
+    }
+
+    const myListButton = document.getElementById('hero-my-list-button');
+    if (myListButton) {
+        myListButton.onclick = () => toggleMyListItem(item);
+        updateMyListButtonState(item.id, mediaType);
     }
 }
 
@@ -441,26 +451,26 @@ async function fetchGenres(contentType, dropdownElement) {
 // ===================================================
 function loadMyListPage() {
     const list = getMyList();
-    const containerSelector = '#content-grid';
+    const items = list.map(item => ({
+        id: item.id,
+        media_type: item.type,
+        title: item.title,
+        name: item.title,
+        poster_path: item.poster_path,
+        vote_average: item.vote_average
+    }));
+    const movies = items.filter(item => item.media_type === 'movie');
+    const series = items.filter(item => item.media_type === 'tv');
+    const emptySection = document.getElementById('empty-list-section');
+    const moviesSection = document.getElementById('movies-list-section');
+    const seriesSection = document.getElementById('series-list-section');
 
-    if (list.length === 0) {
-        const container = document.querySelector(containerSelector);
-        if (container) {
-             container.innerHTML = '<p id="empty-list-message">Votre liste est vide. Ajoutez des films ou séries pour les retrouver ici !</p>';
-        }
-    } else {
-        // Mappe les données simplifiées de localStorage à la structure attendue par displayContentCards
-        const itemsToDisplay = list.map(item => ({
-            id: item.id,
-            media_type: item.type,
-            title: item.title,
-            name: item.title, // Pour les séries, name sera utilisé comme fallback
-            poster_path: item.poster_path,
-            vote_average: item.vote_average
-        }));
+    if (emptySection) emptySection.style.display = movies.length + series.length ? 'none' : 'flex';
+    if (moviesSection) moviesSection.style.display = movies.length ? 'block' : 'none';
+    if (seriesSection) seriesSection.style.display = series.length ? 'block' : 'none';
 
-        displayContentCards(itemsToDisplay, containerSelector);
-    }
+    if (movies.length) displayContentCards(movies, '#movies-grid');
+    if (series.length) displayContentCards(series, '#series-grid');
 }
 
 
