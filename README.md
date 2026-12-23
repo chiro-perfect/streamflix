@@ -59,3 +59,5 @@ Le catalogue utilise `api/tmdb.js` comme proxy serveur. Dans les variables d’e
 Le déploiement de production doit disposer d'un jeton TMDB valide dans l'environnement **Production**. Sans cette variable, le site affiche un état de maintenance avec une action de réessai au lieu de rester bloqué sur le chargement.
 
 Les anciennes révisions publiques contiennent une clé API TMDB. Elle est considérée comme compromise : ne la réutilisez pas; révoquez-la dans TMDB et créez un nouveau jeton avant de le configurer dans Vercel. `.env.example` documente le nom de variable attendu sans inclure de secret.
+
+Si vous gérez ce jeton comme variable d'équipe **Shared**, vérifiez que le projet `streamflix` fait partie de sa portée et que **Production** est activé. Après chaque ajout ou modification de variable, créez un nouveau déploiement de production pour que la fonction serveur la prenne en compte.
