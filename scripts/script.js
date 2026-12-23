@@ -134,12 +134,71 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const apiPath = `${requestUrl.pathname.slice(2)}${requestUrl.search}`;
         const response = await fetch(`/api/tmdb?path=${encodeURIComponent(apiPath)}`, {
-            headers: { accept: 'application/json' }
+            headers: { accept: 'application/json' },
+            signal: AbortSignal.timeout(12000)
         });
         if (!response.ok) {
-            throw new Error(`Erreur API : ${response.status}`);
+            const error = new Error(`Erreur API : ${response.status}`);
+            error.status = response.status;
+            throw error;
         }
         return response.json();
+    }
+
+    function getCatalogErrorMessage(error) {
+        if (error?.status === 503) {
+            return 'Le catalogue est en maintenance. La configuration du service TMDB est requise.';
+        }
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+            return 'La connexion prend trop de temps. Vérifiez votre réseau et réessayez.';
+        }
+        return 'Le catalogue ne répond pas pour le moment. Réessayez dans quelques instants.';
+    }
+
+    function renderCatalogError(container, error, retry) {
+        if (!container) return;
+        container.replaceChildren();
+        const panel = document.createElement('div');
+        panel.className = 'catalogue-error';
+        panel.setAttribute('role', 'alert');
+        const message = document.createElement('p');
+        message.textContent = getCatalogErrorMessage(error);
+        const button = document.createElement('button');
+        button.className = 'button catalogue-retry';
+        button.type = 'button';
+        button.textContent = 'Réessayer';
+        button.addEventListener('click', retry);
+        panel.append(message, button);
+        container.appendChild(panel);
+    }
+
+    function renderEmptyCatalog(container) {
+        if (!container) return;
+        container.replaceChildren();
+        const message = document.createElement('p');
+        message.className = 'empty-catalog-message';
+        message.textContent = 'Aucun titre disponible pour le moment.';
+        container.appendChild(message);
+    }
+
+    function renderHeroError(error) {
+        const hero = document.querySelector('.hero-section');
+        const title = document.querySelector('.hero-title');
+        const description = document.querySelector('.hero-description');
+        const primaryButton = document.querySelector('.primary-button');
+        const listButton = document.getElementById('hero-my-list-button');
+        if (hero) {
+            hero.dataset.state = 'error';
+            hero.style.backgroundImage = '';
+        }
+        if (title) title.textContent = 'Votre prochaine séance vous attend';
+        if (description) description.textContent = getCatalogErrorMessage(error);
+        if (primaryButton) {
+            primaryButton.textContent = 'Réessayer';
+            primaryButton.disabled = false;
+            primaryButton.onclick = () => fetchContent('trending/all/week', '#row-trending', true);
+        }
+        if (listButton) listButton.hidden = true;
     }
 
     function escapeHtml(value) {
@@ -166,22 +225,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isHero && content.length > 0) {
                 const heroItem = content[Math.floor(Math.random() * Math.min(10, content.length))];
                 updateHeroSection(heroItem);
+            } else if (isHero) {
+                renderHeroError(new Error('Aucun contenu reçu.'));
             } 
             
             if (!isHero || containerSelector.startsWith('#row-')) {
-                displayContentCards(content, containerSelector);
+                if (content.length) displayContentCards(content, containerSelector);
+                else renderEmptyCatalog(document.querySelector(containerSelector));
             }
 
         } catch (error) {
             console.error('Erreur lors du chargement des contenus:', error);
+            if (isHero) renderHeroError(error);
             const container = document.querySelector(containerSelector);
-            if (container) {
-                container.textContent = '';
-                const message = document.createElement('p');
-                message.className = 'error-message';
-                message.textContent = 'Catalogue indisponible. Vérifiez la configuration serveur TMDB ou réessayez plus tard.';
-                container.appendChild(message);
-            }
+            renderCatalogError(container, error, () => fetchContent(endpoint, containerSelector, isHero));
         }
     }
 
@@ -197,6 +254,7 @@ function updateHeroSection(item) {
         console.warn("Avertissement: L'élément DOM '.hero-section' est introuvable. Skip Hero update.");
         return; 
     }
+    heroSection.dataset.state = 'ready';
     
     const backdropPath = item.backdrop_path || item.poster_path;
     if (backdropPath) {
@@ -214,11 +272,14 @@ function updateHeroSection(item) {
     const mediaType = item.media_type || (item.title ? 'movie' : 'tv');
     const primaryButton = document.querySelector('.primary-button');
     if (primaryButton) {
+        primaryButton.textContent = '▶ Regarder';
+        primaryButton.disabled = false;
         primaryButton.onclick = () => showContentDetails(item.id, mediaType);
     }
 
     const myListButton = document.getElementById('hero-my-list-button');
     if (myListButton) {
+        myListButton.hidden = false;
         myListButton.onclick = () => toggleMyListItem(item);
         updateMyListButtonState(item.id, mediaType);
     }
@@ -243,6 +304,10 @@ function updateHeroSection(item) {
         if (window.location.pathname.includes('/maliste.html') && itemsToDisplay.length === 0) {
              container.innerHTML = '<p id="empty-list-message">Votre liste est vide. Ajoutez des films ou séries pour les retrouver ici !</p>';
              return;
+        }
+        if (itemsToDisplay.length === 0) {
+            renderEmptyCatalog(container);
+            return;
         }
 
         itemsToDisplay.forEach(item => {

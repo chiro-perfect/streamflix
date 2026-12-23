@@ -20,8 +20,14 @@ function createElement(id) {
     addEventListener(name, callback) {
       this.listeners[name] = callback;
     },
+    append(...children) {
+      this.children.push(...children);
+    },
     appendChild(child) {
       this.children.push(child);
+    },
+    replaceChildren(...children) {
+      this.children = children;
     },
     querySelector() {
       return null;
@@ -30,7 +36,7 @@ function createElement(id) {
   };
 }
 
-function startPage(pathname, savedList = []) {
+function startPage(pathname, savedList = [], fetchImpl) {
   const elements = new Map();
   const knownIds = [
     "detail-modal-overlay",
@@ -44,6 +50,11 @@ function startPage(pathname, savedList = []) {
     "series-list-section",
     "movies-grid",
     "series-grid",
+    "row-trending",
+    "row-action",
+    "row-comedy",
+    "row-tv-drama",
+    "row-tv-scifi",
     "hero-my-list-button",
   ];
   knownIds.forEach(id => elements.set(id, createElement(id)));
@@ -87,7 +98,8 @@ function startPage(pathname, savedList = []) {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
     },
-    fetch: async () => ({ ok: true, json: async () => ({ results: [heroItem] }) }),
+    fetch: fetchImpl || (async () => ({ ok: true, json: async () => ({ results: [heroItem] }) })),
+    AbortSignal,
     console: { error() {}, warn() {} },
     URL,
     setTimeout() { return 1; },
@@ -122,4 +134,24 @@ test("l'accueil permet d'ajouter le film du bandeau à Ma Liste", async () => {
   assert.equal(saved.length, 1);
   assert.equal(saved[0].id, heroItem.id);
   assert.equal(button.textContent, "✓ Ma Liste");
+});
+
+test("l'accueil remplace le chargement infini par un état explicite si TMDB est indisponible", async () => {
+  const { elements } = startPage("/index.html", [], async () => ({ ok: false, status: 503 }));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(elements.get(".hero-title").textContent, "Votre prochaine séance vous attend");
+  assert.match(elements.get(".hero-description").textContent, /maintenance/);
+  assert.equal(elements.get(".hero-section").dataset.state, "error");
+  assert.equal(elements.get(".primary-button").textContent, "Réessayer");
+  assert.equal(elements.get("hero-my-list-button").hidden, true);
+  assert.equal(elements.get("row-trending").children[0].className, "catalogue-error");
+});
+
+test("l'accueil affiche un état vide au lieu du chargement si TMDB ne renvoie aucun titre", async () => {
+  const { elements } = startPage("/index.html", [], async () => ({ ok: true, json: async () => ({ results: [] }) }));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(elements.get(".hero-title").textContent, "Votre prochaine séance vous attend");
+  assert.equal(elements.get("row-trending").children[0].className, "empty-catalog-message");
 });

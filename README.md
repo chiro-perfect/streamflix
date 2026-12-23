@@ -55,3 +55,7 @@ Pour démarrer le projet, déployez-le sur Vercel avec `TMDB_ACCESS_TOKEN` défi
 ## Configuration Vercel
 
 Le catalogue utilise `api/tmdb.js` comme proxy serveur. Dans les variables d’environnement Vercel, configurez `TMDB_ACCESS_TOKEN` puis redéployez. Ne stockez pas ce jeton dans le code source ni dans Git.
+
+Le déploiement de production doit disposer d'un jeton TMDB valide dans l'environnement **Production**. Sans cette variable, le site affiche un état de maintenance avec une action de réessai au lieu de rester bloqué sur le chargement.
+
+Les anciennes révisions publiques contiennent une clé API TMDB. Elle est considérée comme compromise : ne la réutilisez pas; révoquez-la dans TMDB et créez un nouveau jeton avant de le configurer dans Vercel. `.env.example` documente le nom de variable attendu sans inclure de secret.
